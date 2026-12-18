@@ -19,6 +19,40 @@ import {
   utf8,
   zeroHash,
 } from "./primitives";
+import {
+  LOCKTIME_THRESHOLD,
+  OP,
+  SEQUENCE_FINAL,
+  SEQUENCE_LOCKTIME_DISABLE_FLAG,
+  SEQUENCE_LOCKTIME_MASK,
+  SEQUENCE_LOCKTIME_TYPE_FLAG,
+  buildHtlcRedeemScript,
+  disassembleScript,
+  evaluateFullScript,
+  hash160FromP2sh,
+  isP2sh,
+  p2shScript,
+  pushScriptData,
+  pushScriptNum,
+  type HtlcParams,
+} from "./script";
+
+export {
+  LOCKTIME_THRESHOLD,
+  OP,
+  SEQUENCE_FINAL,
+  SEQUENCE_LOCKTIME_DISABLE_FLAG,
+  SEQUENCE_LOCKTIME_MASK,
+  SEQUENCE_LOCKTIME_TYPE_FLAG,
+  buildHtlcRedeemScript,
+  disassembleScript,
+  hash160FromP2sh,
+  isP2sh,
+  p2shScript,
+  pushScriptData,
+  pushScriptNum,
+  type HtlcParams,
+};
 
 export type TxInput = {
   prevTxId: string;
@@ -108,9 +142,14 @@ export function isP2pkh(script: Uint8Array): boolean {
   );
 }
 
+export function isStandardOutputScript(script: Uint8Array): boolean {
+  return isP2pkh(script) || isP2sh(script);
+}
+
 export function hash160FromScript(script: Uint8Array): Uint8Array | null {
-  if (!isP2pkh(script)) return null;
-  return script.slice(3, 23);
+  if (isP2pkh(script)) return script.slice(3, 23);
+  if (isP2sh(script)) return hash160FromP2sh(script);
+  return null;
 }
 
 function derEncode(compact: Uint8Array): Uint8Array {
@@ -197,6 +236,14 @@ export function addressFromHash(pubKeyHash: Uint8Array, params: ChainParams): st
   return base58CheckEncode(concat(Uint8Array.of(params.pubKeyHashVersion), pubKeyHash));
 }
 
+export function p2shAddressFromHash(scriptHash: Uint8Array, params: ChainParams): string {
+  return base58CheckEncode(concat(Uint8Array.of(params.scriptHashVersion), scriptHash));
+}
+
+export function p2shAddressFromScript(redeemScript: Uint8Array, params: ChainParams): string {
+  return p2shAddressFromHash(hash160(redeemScript), params);
+}
+
 export function addressToHash(address: string, params: ChainParams): Uint8Array {
   const payload = base58CheckDecode(address.trim());
   if (payload.length !== 21 || payload[0] !== params.pubKeyHashVersion) {
@@ -205,14 +252,50 @@ export function addressToHash(address: string, params: ChainParams): Uint8Array 
   return payload.slice(1);
 }
 
+export function validateAddressInfo(
+  address: string,
+  params: ChainParams,
+): { isvalid: boolean; address?: string; scriptPubKey?: string; isscript?: boolean; pubkeyhash?: string } {
+  try {
+    const clean = address.trim();
+    const payload = base58CheckDecode(clean);
+    if (payload.length !== 21) return { isvalid: false };
+    const hash = payload.slice(1);
+    if (payload[0] === params.pubKeyHashVersion) {
+      return {
+        isvalid: true,
+        address: clean,
+        scriptPubKey: toHex(p2pkhScript(hash)),
+        isscript: false,
+        pubkeyhash: toHex(hash),
+      };
+    }
+    if (payload[0] === params.scriptHashVersion) {
+      return {
+        isvalid: true,
+        address: clean,
+        scriptPubKey: toHex(p2shScript(hash)),
+        isscript: true,
+      };
+    }
+    return { isvalid: false };
+  } catch {
+    return { isvalid: false };
+  }
+}
+
 export function scriptForAddress(address: string, params: ChainParams): Uint8Array {
-  return p2pkhScript(addressToHash(address, params));
+  const payload = base58CheckDecode(address.trim());
+  if (payload.length !== 21) throw new CoinError("endereço inválido nesta rede");
+  if (payload[0] === params.pubKeyHashVersion) return p2pkhScript(payload.slice(1));
+  if (payload[0] === params.scriptHashVersion) return p2shScript(payload.slice(1));
+  throw new CoinError("endereço inválido nesta rede");
 }
 
 export function addressFromScript(script: Uint8Array, params: ChainParams): string | null {
-  const hash = hash160FromScript(script);
-  if (!hash) return null;
-  return addressFromHash(hash, params);
+  if (isP2pkh(script)) return addressFromHash(script.slice(3, 23), params);
+  if (isP2sh(script)) return p2shAddressFromHash(script.slice(2, 22), params);
+  return null;
 }
 
 export function serializeTx(tx: Transaction): Uint8Array {
@@ -305,12 +388,50 @@ export function sighash(tx: Transaction, index: number, prevScript: Uint8Array):
   return sha256d(w.finish());
 }
 
-export function signInput(tx: Transaction, index: number, secret: Uint8Array, prevScript: Uint8Array): Uint8Array {
-  const hash = sighash(tx, index, prevScript);
+export function signRawSig(tx: Transaction, index: number, secret: Uint8Array, scriptCode: Uint8Array): Uint8Array {
+  const hash = sighash(tx, index, scriptCode);
   const compact = secp.sign(hash, secret, { prehash: false, lowS: true });
+  return concat(derEncode(compact), Uint8Array.of(0x01));
+}
+
+export function signInput(tx: Transaction, index: number, secret: Uint8Array, prevScript: Uint8Array): Uint8Array {
+  const sig = signRawSig(tx, index, secret, prevScript);
   const pubkey = secp.getPublicKey(secret, true);
-  const sig = concat(derEncode(compact), Uint8Array.of(0x01));
   return concat(pushData(sig), pushData(pubkey));
+}
+
+export function signP2shHtlcClaim(
+  tx: Transaction,
+  index: number,
+  secret: Uint8Array,
+  preimage: Uint8Array,
+  redeemScript: Uint8Array,
+): Uint8Array {
+  const sig = signRawSig(tx, index, secret, redeemScript);
+  const pubkey = secp.getPublicKey(secret, true);
+  return concat(
+    pushScriptData(sig),
+    pushScriptData(pubkey),
+    pushScriptData(preimage),
+    Uint8Array.of(OP.OP_1),
+    pushScriptData(redeemScript),
+  );
+}
+
+export function signP2shHtlcRefund(
+  tx: Transaction,
+  index: number,
+  secret: Uint8Array,
+  redeemScript: Uint8Array,
+): Uint8Array {
+  const sig = signRawSig(tx, index, secret, redeemScript);
+  const pubkey = secp.getPublicKey(secret, true);
+  return concat(
+    pushScriptData(sig),
+    pushScriptData(pubkey),
+    Uint8Array.of(OP.OP_0),
+    pushScriptData(redeemScript),
+  );
 }
 
 export function signTransaction(
@@ -398,9 +519,15 @@ export function evalScripts(scriptSig: Uint8Array, scriptPubKey: Uint8Array, has
 }
 
 export function verifySpend(tx: Transaction, index: number, prevScript: Uint8Array): boolean {
-  if (!isP2pkh(prevScript)) return false;
-  const hash = sighash(tx, index, prevScript);
-  return evalScripts(tx.inputs[index].scriptSig, prevScript, hash);
+  if (!isP2pkh(prevScript) && !isP2sh(prevScript)) return false;
+  const input = tx.inputs[index];
+  if (!input) return false;
+  return evaluateFullScript(input.scriptSig, prevScript, {
+    txVersion: tx.version,
+    txLocktime: tx.locktime,
+    inputSequence: input.sequence >>> 0,
+    checkSig: (sig, pubkey, scriptCode) => checkSig(sig, pubkey, sighash(tx, index, scriptCode)),
+  });
 }
 
 export function merkleRoot(txidsInternal: Uint8Array[]): Uint8Array {

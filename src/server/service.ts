@@ -25,6 +25,7 @@ import { mineHeader } from "../miner/mine";
 import { Coordinator, headerForShare, type PoolPayout, type PoolShare } from "../pool/coordinator";
 import { StratumServer } from "../pool/stratum";
 import { allowedPeer, pullPeer } from "../p2p/sync";
+import { ALL_RPC_METHODS, RpcError, executeStandardRpc } from "./rpc";
 import { MemoryStore, PgStore, type SnapshotStore } from "./store";
 
 export type MineView = {
@@ -42,6 +43,7 @@ type Snapshot = {
   blocks: string[];
   mempool: string[];
   poolWif: string;
+  walletWifs?: string[];
   shares: { worker: string; address: string; weight: string; time: number; jobId: string }[];
   payouts: PoolPayout[];
 };
@@ -80,10 +82,12 @@ export class NodeHandle {
   private works = new Map<string, string>();
   private ws: WebSocketServer | null = null;
   private syncTimer: ReturnType<typeof setInterval> | null = null;
+  private saveChain: Promise<void> = Promise.resolve();
 
   private constructor(
     readonly chain: Chain,
     readonly poolKey: WalletKeys,
+    readonly walletKeys: WalletKeys[],
     readonly pool: Coordinator,
     readonly peers: string[],
     private store: SnapshotStore,
@@ -104,6 +108,7 @@ export class NodeHandle {
     const raw = await store.load();
     let chain: Chain;
     let poolKey: WalletKeys;
+    let walletKeys: WalletKeys[] = [];
     let shares: PoolShare[] = [];
     let payouts: PoolPayout[] = [];
     let fresh = !raw;
@@ -112,6 +117,7 @@ export class NodeHandle {
       try {
         chain = Chain.restore(params, snap.blocks ?? [], snap.mempool ?? []);
         poolKey = importWif(snap.poolWif, params);
+        walletKeys = (snap.walletWifs ?? []).map((wif) => importWif(wif, params));
         shares = (snap.shares ?? []).map((share) => ({ ...share, weight: BigInt(share.weight) }));
         payouts = snap.payouts ?? [];
       } catch (error) {
@@ -126,12 +132,15 @@ export class NodeHandle {
     }
     const pool = new Coordinator(chain, poolKey);
     pool.loadHistory(shares, payouts);
-    const node = new NodeHandle(chain, poolKey, pool, opts.peers ?? configuredPeers(params), store);
+    const node = new NodeHandle(chain, poolKey, walletKeys, pool, opts.peers ?? configuredPeers(params), store);
     if (fresh) await node.save();
     if (opts.stratum) {
       node.stratumHost = opts.stratumHost ?? process.env.TLBT_STRATUM_HOST ?? process.env.NBTC_STRATUM_HOST ?? "127.0.0.1";
       const port = opts.stratumPort ?? Number(process.env.TLBT_STRATUM_PORT ?? process.env.NBTC_STRATUM_PORT ?? params.defaultStratumPort);
-      const server = new StratumServer(pool);
+      const server = new StratumServer(pool, 1000, () => {
+        node.emit("block", { height: node.chain.height, hash: node.chain.tip.hash });
+        return node.save();
+      });
       try {
         await server.listen(node.stratumHost, port);
         node.stratum = server;
@@ -181,10 +190,13 @@ export class NodeHandle {
       blocks: this.chain.exportBlocks(),
       mempool: this.chain.exportMempool(),
       poolWif: this.poolKey.wif,
+      ...(this.walletKeys.length > 0 ? { walletWifs: this.walletKeys.map((k) => k.wif) } : {}),
       shares: this.pool.snapshotShares().map((share) => ({ ...share, weight: share.weight.toString() })),
       payouts: this.pool.payouts.slice(0, 20),
     };
-    await this.store.save(JSON.stringify(body));
+    const serialized = JSON.stringify(body);
+    this.saveChain = this.saveChain.then(() => this.store.save(serialized), () => this.store.save(serialized));
+    await this.saveChain;
   }
 
   status() {
@@ -409,10 +421,12 @@ export class NodeHandle {
       const address = typeof params[1] === "string" && params[1] ? params[1] : this.poolKey.address;
       return this.issueWork(address);
     }
+    const standard = await executeStandardRpc(this, method, params);
+    if (standard !== undefined) return standard;
     if (method === "help") {
-      return "getmininginfo getblocktemplate submitblock getwork";
+      return ALL_RPC_METHODS.join("\n");
     }
-    throw new ChainError("método RPC desconhecido");
+    throw new RpcError(-32601, `método RPC desconhecido: ${method}`);
   }
 
   async syncOnce(): Promise<boolean> {

@@ -4,7 +4,7 @@ import { GET as manifest } from "../src/app/manifest.json/route";
 import { handle } from "../src/server/router";
 
 const files: [string, RegExp][] = [
-  ["talonbit-miner-windows.bat", /npm run tlbt -- mine/],
+  ["talonbit-miner-windows.bat", /talonbit-miner\.ps1/],
   ["talonbit-miner-unix.sh", /npm run tlbt -- mine/],
   ["setup-mainnet-vps.sh", /docker compose up -d --build/],
   ["docker-compose.yml", /127\.0\.0\.1:3333:3333/],
@@ -18,7 +18,7 @@ test("os downloads de mineração e de mainnet respondem 200", async () => {
     assert.match(text, needle, name);
     assert.match(res.headers.get("content-disposition") ?? "", new RegExp(name));
     if (name.endsWith(".sh")) assert.match(text, /^#!\/usr\/bin\/env bash/);
-    if (name.endsWith(".bat")) assert.match(text, /Endereco TLBT/);
+    if (name.endsWith(".bat")) assert.match(text, /TLBT Wallet Address|Endereco TLBT/);
     if (name.endsWith(".yml")) {
       assert.match(text, /18444:3456/);
       assert.match(text, /talonbit-data/);

@@ -6,8 +6,15 @@ import {
   buildCoinbase,
   buildGenesis,
   hashHeader,
+  LOCKTIME_THRESHOLD,
+  SEQUENCE_FINAL,
+  SEQUENCE_LOCKTIME_DISABLE_FLAG,
+  SEQUENCE_LOCKTIME_MASK,
+  SEQUENCE_LOCKTIME_TYPE_FLAG,
   isCoinbase,
   isP2pkh,
+  isP2sh,
+  isStandardOutputScript,
   merkleRoot,
   opReturnScript,
   scriptForAddress,
@@ -176,7 +183,7 @@ export class Chain {
   }
 
   addTransaction(tx: Transaction, time = Math.floor(Date.now() / 1000)): string {
-    if (tx.version !== 1) throw new ChainError("versão de transação não suportada");
+    if (tx.version !== 1 && tx.version !== 2) throw new ChainError("versão de transação não suportada");
     if (isCoinbase(tx)) throw new ChainError("coinbase não entra na mempool");
     if (tx.inputs.length === 0 || tx.outputs.length === 0) throw new ChainError("transação vazia");
     const raw = txHex(tx);
@@ -198,17 +205,19 @@ export class Chain {
       const prev = this.lookup(input.prevTxId, input.vout);
       if (!prev) throw new ChainError("saída anterior inexistente");
       this.assertMature(prev, this.height + 1);
+      this.assertSequenceLock(tx, i, prev.height, this.main[prev.height]?.header.timestamp ?? 0, this.height + 1, time);
       if (!verifySpend(tx, i, prev.scriptPubKey)) throw new ChainError("assinatura inválida");
       inValue += prev.value;
     }
     let outValue = 0n;
     for (const output of tx.outputs) {
       if (output.value < 0n) throw new ChainError("valor negativo");
-      if (!isP2pkh(output.scriptPubKey)) throw new ChainError("só saídas P2PKH são aceitas");
+      if (!isStandardOutputScript(output.scriptPubKey)) throw new ChainError("só saídas P2PKH ou P2SH são aceitas");
       outValue += output.value;
     }
     if (outValue > inValue) throw new ChainError("saídas maiores que as entradas");
     const fee = inValue - outValue;
+    this.assertLocktimeFinal(tx, this.height + 1, time);
     if (fee < this.params.minRelayFeeSats) throw new ChainError("taxa abaixo do mínimo");
     if (this.mempool.size >= this.params.maxMempoolTxs) throw new ChainError("mempool cheia");
     this.mempool.set(txid, { tx, txid, fee, size: raw.length / 2, time });
@@ -325,12 +334,93 @@ export class Chain {
           coinbase: false,
         };
       }),
+      blockHash: indexed?.blockHash ?? null,
+      time: indexed ? (this.main[indexed.height]?.header.timestamp ?? null) : (mem?.time ?? null),
+      version: tx.version,
+      locktime: tx.locktime,
+      size: txHex(tx).length / 2,
+      hex: txHex(tx),
       outputs: tx.outputs.map((output, n) => ({
         n,
         address: addressFromScript(output.scriptPubKey, this.params),
         value: output.value.toString(),
+        scriptType: isP2pkh(output.scriptPubKey) ? "p2pkh" : isP2sh(output.scriptPubKey) ? "p2sh" : output.scriptPubKey[0] === 0x6a ? "nulldata" : "nonstandard",
       })),
     };
+  }
+
+  addressHistory(address: string, limit = 100) {
+    const items: {
+      txid: string;
+      confirmed: boolean;
+      height: number | null;
+      blockHash: string | null;
+      time: number;
+      received: string;
+      sent: string;
+      net: string;
+      coinbase: boolean;
+    }[] = [];
+
+    // Mempool first (newest)
+    for (const entry of this.mempool.values()) {
+      let received = 0n;
+      let sent = 0n;
+      for (const out of entry.tx.outputs) {
+        if (addressFromScript(out.scriptPubKey, this.params) === address) received += out.value;
+      }
+      for (const inp of entry.tx.inputs) {
+        const prev = this.lookup(inp.prevTxId, inp.vout) ?? this.historicOutput(inp.prevTxId, inp.vout);
+        if (prev?.address === address) sent += prev.value;
+      }
+      if (received > 0n || sent > 0n) {
+        items.push({
+          txid: entry.txid,
+          confirmed: false,
+          height: null,
+          blockHash: null,
+          time: entry.time,
+          received: received.toString(),
+          sent: sent.toString(),
+          net: (received - sent).toString(),
+          coinbase: false,
+        });
+      }
+    }
+
+    // Confirmed blocks from tip down
+    for (let h = this.main.length - 1; h >= 0 && items.length < limit; h--) {
+      const block = this.main[h];
+      for (const tx of block.transactions) {
+        let received = 0n;
+        let sent = 0n;
+        const cb = isCoinbase(tx);
+        for (const out of tx.outputs) {
+          if (addressFromScript(out.scriptPubKey, this.params) === address) received += out.value;
+        }
+        if (!cb) {
+          for (const inp of tx.inputs) {
+            const prev = this.historicOutput(inp.prevTxId, inp.vout);
+            if (prev?.address === address) sent += prev.value;
+          }
+        }
+        if (received > 0n || sent > 0n) {
+          items.push({
+            txid: txidOf(tx),
+            confirmed: true,
+            height: block.height,
+            blockHash: block.hash,
+            time: block.header.timestamp,
+            received: received.toString(),
+            sent: sent.toString(),
+            net: (received - sent).toString(),
+            coinbase: cb,
+          });
+          if (items.length >= limit) break;
+        }
+      }
+    }
+    return items;
   }
 
   private adoptFresh(blocks: Block[]) {
@@ -403,6 +493,8 @@ export class Chain {
     let bytes = 80;
     for (let t = 1; t < block.transactions.length; t++) {
       const tx = block.transactions[t];
+      if (tx.version !== 1 && tx.version !== 2) throw new ChainError("versão de transação não suportada");
+      this.assertLocktimeFinal(tx, height, block.header.timestamp);
       const txid = txidOf(tx);
       if (txIndex.has(txid)) throw new ChainError("txid repetido");
       bytes += txHex(tx).length / 2;
@@ -416,13 +508,14 @@ export class Chain {
         const prevOut = utxo.get(key);
         if (!prevOut) throw new ChainError("entrada gasta ou inexistente");
         this.assertMature(prevOut, height);
+        this.assertSequenceLock(tx, i, prevOut.height, main[prevOut.height]?.header.timestamp ?? 0, height, block.header.timestamp);
         if (!verifySpend(tx, i, prevOut.scriptPubKey)) throw new ChainError("assinatura inválida");
         inValue += prevOut.value;
         utxo.delete(key);
       }
       let outValue = 0n;
       for (const output of tx.outputs) {
-        if (output.value < 0n || !isP2pkh(output.scriptPubKey)) throw new ChainError("saída inválida");
+        if (output.value < 0n || !isStandardOutputScript(output.scriptPubKey)) throw new ChainError("saída inválida");
         outValue += output.value;
       }
       if (outValue > inValue) throw new ChainError("transação cria moedas");
@@ -472,7 +565,7 @@ export class Chain {
 
   private addOutputs(utxo: Map<string, Utxo>, tx: Transaction, txid: string, height: number, coinbase: boolean) {
     tx.outputs.forEach((output, vout) => {
-      if (output.value === 0n || !isP2pkh(output.scriptPubKey)) return;
+      if (output.value === 0n || !isStandardOutputScript(output.scriptPubKey)) return;
       utxo.set(keyOf(txid, vout), {
         txid,
         vout,
@@ -488,6 +581,40 @@ export class Chain {
   private assertMature(utxo: Spendable, spendHeight: number) {
     if (utxo.coinbase && spendHeight - utxo.height < this.params.coinbaseMaturity) {
       throw new ChainError("coinbase ainda não maturada");
+    }
+  }
+
+  private assertLocktimeFinal(tx: Transaction, spendHeight: number, spendTime: number) {
+    if (tx.locktime === 0) return;
+    const allFinal = tx.inputs.every((input) => (input.sequence >>> 0) === SEQUENCE_FINAL);
+    if (allFinal) return;
+    const lock = tx.locktime >>> 0;
+    const threshold = lock < LOCKTIME_THRESHOLD ? spendHeight : spendTime;
+    if (lock > threshold) {
+      throw new ChainError("transação ainda travada por locktime");
+    }
+  }
+
+  private assertSequenceLock(
+    tx: Transaction,
+    index: number,
+    prevHeight: number,
+    prevTime: number,
+    spendHeight: number,
+    spendTime: number,
+  ) {
+    if (tx.version < 2) return;
+    const seq = tx.inputs[index].sequence >>> 0;
+    if ((seq & SEQUENCE_LOCKTIME_DISABLE_FLAG) !== 0) return;
+    const masked = seq & SEQUENCE_LOCKTIME_MASK;
+    if ((seq & SEQUENCE_LOCKTIME_TYPE_FLAG) === 0) {
+      if (spendHeight - prevHeight < masked) {
+        throw new ChainError("transação ainda travada por timelock relativo (CSV)");
+      }
+    } else {
+      if (spendTime - prevTime < masked * 512) {
+        throw new ChainError("transação ainda travada por timelock relativo de tempo (CSV)");
+      }
     }
   }
 
@@ -557,12 +684,15 @@ export class Chain {
   }
 
   private consume(tx: Transaction, utxo: Map<string, Utxo>, height: number) {
+    const now = Math.max(Math.floor(Date.now() / 1000), this.tip.header.timestamp + 1);
+    this.assertLocktimeFinal(tx, height, now);
     let inValue = 0n;
     for (let i = 0; i < tx.inputs.length; i++) {
       const input = tx.inputs[i];
       const prev = utxo.get(keyOf(input.prevTxId, input.vout));
       if (!prev) throw new ChainError("entrada ausente");
       this.assertMature(prev, height);
+      this.assertSequenceLock(tx, i, prev.height, this.main[prev.height]?.header.timestamp ?? 0, height, now);
       if (!verifySpend(tx, i, prev.scriptPubKey)) throw new ChainError("assinatura inválida");
       inValue += prev.value;
       utxo.delete(keyOf(input.prevTxId, input.vout));

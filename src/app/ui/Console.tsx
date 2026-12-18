@@ -356,6 +356,9 @@ export function Console() {
       <header className="topbar">
         <strong>TalonBit <span className="ticker">TLBT</span></strong>
         <div className="topbar-right">
+          <a href="/explorer" className="btn ghost" style={{ padding: "7px 12px", fontSize: 13 }}>
+            {lang === "pt" ? "Explorador" : lang === "es" ? "Explorador" : "Explorer"}
+          </a>
           <button type="button" className={tab === "mercado" ? "btn-market active" : "btn-market"} onClick={() => setTab("mercado")}>
             {copy.market.ctaBtn}
           </button>
@@ -381,6 +384,9 @@ export function Console() {
               {item.label}
             </button>
           ))}
+          <a href="/explorer" style={{ textAlign: "left", borderRadius: 10, padding: "10px 12px", color: "var(--gold-2)", textDecoration: "none", fontWeight: 600 }}>
+            {lang === "pt" ? "Explorador Público ↗" : lang === "es" ? "Explorador Público ↗" : "Public Explorer ↗"}
+          </a>
         </nav>
       </aside>
       <main className="main">
@@ -388,6 +394,50 @@ export function Console() {
         {notice ? <p className="ok">{notice}</p> : null}
         {tab === "geral" && status ? (
           <>
+            <section
+              className="card"
+              style={{
+                marginBottom: 20,
+                border: "1px solid var(--gold)",
+                background: "linear-gradient(135deg, rgba(232,176,74,0.14) 0%, rgba(20,27,36,0.96) 65%)",
+              }}
+              aria-label="Public Mining Live"
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                <span style={{ color: "var(--ok)", fontFamily: "var(--font-mono), monospace", fontSize: 12, fontWeight: 700, letterSpacing: "0.08em" }}>
+                  ● {lang === "pt" ? "REDE ABERTA AO PÚBLICO" : lang === "es" ? "RED ABIERTA AL PÚBLICO" : "PUBLIC MINING IS LIVE"}
+                </span>
+                <span className="mono" style={{ fontSize: 12, color: "var(--gold-2)" }}>
+                  stratum+tcp://pool.talonbit.com:3333 · Seed: talonbit.com (159.89.83.23)
+                </span>
+              </div>
+              <h2 style={{ margin: "8px 0 6px", fontSize: 22 }}>
+                {lang === "pt"
+                  ? "Mineração Pública Aberta — Comece a Minerar TLBT Agora"
+                  : lang === "es"
+                    ? "Minería Pública Activa — Empieza a Minar TLBT Ahora"
+                    : "Public Mining Is Live — Start Mining TLBT Now"}
+              </h2>
+              <p style={{ margin: "0 0 12px", color: "var(--muted)", fontSize: 14 }}>
+                {lang === "pt"
+                  ? "Conecte qualquer PC Windows, macOS ou Linux ao pool público Stratum (0% pré-mineração, 50 TLBT por bloco) ou acompanhe os blocos ao vivo no explorador."
+                  : lang === "es"
+                    ? "Conecta cualquier PC Windows, macOS o Linux al pool público Stratum (0% preminado, 50 TLBT por bloque) o sigue los bloques en vivo en el explorador."
+                    : "Connect any Windows, macOS, or Linux machine to the public Stratum pool (zero premine, 50 TLBT per block) or inspect live blocks on the public explorer."}
+              </p>
+              <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+                <button type="button" className="btn" onClick={() => setTab("softwares")}>
+                  {lang === "pt" ? "Baixar Minerador (Win / Mac / Linux)" : lang === "es" ? "Descargar Minero (Win / Mac / Linux)" : "Start Mining (Win / Mac / Linux)"}
+                </button>
+                <a href="/explorer" className="btn ghost">
+                  {lang === "pt" ? "Abrir Explorador (/explorer)" : lang === "es" ? "Abrir Explorador (/explorer)" : "Open Block Explorer (/explorer)"}
+                </a>
+                <a href="https://github.com/jrcarreiro88/talonbit" target="_blank" rel="noreferrer" className="btn ghost">
+                  GitHub
+                </a>
+              </div>
+            </section>
+
             <HomeHero
               copy={copy.hero}
               home={copy.home}

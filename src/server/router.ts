@@ -1,8 +1,9 @@
 import { requireIdentity } from "../../cursor/identity.js";
 import { ChainError } from "../core/chain";
-import { CoinError, scriptForAddress } from "../core/coins";
+import { CoinError, scriptForAddress, validateAddressInfo } from "../core/coins";
 import { readDownload } from "./downloads";
 import { apiMineBudget, apiPoolBudget, takeLimit } from "./limit";
+import { RpcError, WALLET_RPC_METHODS } from "./rpc";
 import { NodeHandle, nodeForStage } from "./service";
 
 const encoder = new TextEncoder();
@@ -168,6 +169,72 @@ function get(node: NodeHandle, path: string, url: URL): Response {
     const from = clamp(url.searchParams.get("fromHeight"), 0, 1_000_000);
     return json({ blocks: node.chain.exportBlocks().slice(from) });
   }
+  if (path === "/api/explorer/overview") {
+    const limit = clamp(url.searchParams.get("limit"), 25, 100);
+    const offset = clamp(url.searchParams.get("offset"), 0, 1_000_000);
+    const total = node.chain.main.length;
+    const end = Math.max(0, total - offset);
+    const start = Math.max(0, end - limit);
+    const blocks = node.chain.main
+      .slice(start, end)
+      .reverse()
+      .map((block) => ({
+        hash: block.hash,
+        height: block.height,
+        time: block.header.timestamp,
+        bits: block.header.bits.toString(16).padStart(8, "0"),
+        nonce: block.header.nonce,
+        txCount: block.transactions.length,
+        reward: (block.transactions[0]?.outputs.reduce((s, o) => s + o.value, 0n) ?? 0n).toString(),
+      }));
+    const mempool = [...node.chain.mempool.values()].map((entry) => ({
+      txid: entry.txid,
+      fee: entry.fee.toString(),
+      size: entry.size,
+      time: entry.time,
+    }));
+    return json({ status: node.status(), totalBlocks: total, offset, limit, blocks, mempool });
+  }
+  if (path === "/api/explorer/search") {
+    const q = (url.searchParams.get("q") ?? "").trim();
+    if (!q) return json({ error: "informe altura, hash, txid ou endereço" }, 400);
+    if (/^d+$/.test(q)) {
+      const b = node.block(q);
+      if (b) return json({ type: "block", id: String(b.height), block: b });
+    }
+    if (/^[0-9a-fA-F]{64}$/.test(q)) {
+      const lower = q.toLowerCase();
+      const b = node.block(lower);
+      if (b) return json({ type: "block", id: b.hash, block: b });
+      const tx = node.chain.describeTx(lower);
+      if (tx) return json({ type: "tx", id: tx.txid, tx });
+    }
+    const addrInfo = validateAddressInfo(q, node.chain.params);
+    if (addrInfo.isvalid) {
+      const view = addressView(node, q);
+      return json({
+        type: "address",
+        id: q,
+        address: {
+          ...view,
+          isscript: Boolean(addrInfo.isscript),
+          history: node.chain.addressHistory(q, 100),
+        },
+      });
+    }
+    return json({ error: "não encontrado" }, 404);
+  }
+  const explorerAddr = namedAddress(path, "/api/explorer/address/");
+  if (explorerAddr) {
+    const addrInfo = validateAddressInfo(explorerAddr, node.chain.params);
+    if (!addrInfo.isvalid) return json({ error: "endereço inválido" }, 400);
+    const view = addressView(node, explorerAddr);
+    return json({
+      ...view,
+      isscript: Boolean(addrInfo.isscript),
+      history: node.chain.addressHistory(explorerAddr, 100),
+    });
+  }
   return json({ error: "rota não encontrada" }, 404);
 }
 
@@ -233,20 +300,56 @@ async function post(node: NodeHandle, path: string, request: Request): Promise<R
       .map((item) => ({ name: String(item.name ?? ""), address: String(item.address ?? "") }));
     return json(await node.simulatePool(clean, apiPoolBudget(Number(body.ms ?? 800))));
   }
-  if (path === "/api/rpc" || path === "/") return rpc(node, body);
+  if (path === "/api/rpc" || path === "/") return rpc(node, body, request);
   return json({ error: "rota não encontrada" }, 404);
 }
 
-async function rpc(node: NodeHandle, body: Record<string, unknown>): Promise<Response> {
+function isWalletRpcAuthorized(request: Request): boolean {
+  const token = process.env.TLBT_RPC_TOKEN?.trim();
+  const user = process.env.TLBT_RPC_USER?.trim();
+  const pass = process.env.TLBT_RPC_PASS?.trim();
+  const auth = request.headers.get("authorization") ?? "";
+
+  if (token) {
+    if (auth === `Bearer ${token}`) return true;
+  }
+  if (user && pass) {
+    const expected = `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`;
+    if (auth === expected) return true;
+  }
+  if (token || (user && pass)) {
+    return false;
+  }
+
+  // No explicit credentials configured: allow ONLY direct loopback requests (never proxied public traffic)
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return false;
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp && realIp !== "127.0.0.1" && realIp !== "::1") return false;
+  const host = new URL(request.url).hostname;
+  return host === "127.0.0.1" || host === "localhost" || host === "::1";
+}
+
+async function rpc(node: NodeHandle, body: Record<string, unknown>, request: Request): Promise<Response> {
   const method = String(body.method ?? "");
   const params = Array.isArray(body.params) ? body.params : [];
   const id = body.id ?? null;
+  const isV2 = body.jsonrpc === "2.0";
+  const envelope = (payload: Record<string, unknown>) => (isV2 ? { jsonrpc: "2.0", ...payload } : payload);
+
+  if (WALLET_RPC_METHODS.has(method) && !isWalletRpcAuthorized(request)) {
+    return json(
+      envelope({ result: null, error: { code: -32600, message: "autenticação RPC obrigatória para métodos de carteira" }, id }),
+      401,
+    );
+  }
   try {
     const result = await node.rpc(method, params);
-    return json({ result, error: null, id });
+    return json(envelope({ result, error: null, id }));
   } catch (error) {
+    const code = error instanceof RpcError ? error.code : -1;
     const message = error instanceof Error ? error.message : "erro";
-    return json({ result: null, error: { code: -1, message }, id });
+    return json(envelope({ result: null, error: { code, message }, id }));
   }
 }
 

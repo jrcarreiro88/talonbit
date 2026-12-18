@@ -1,15 +1,14 @@
 /**
  * PARÂMETROS DA MOEDA
  * -------------------
- * TalonBit (TLBT) é a identidade oficial desta testnet. A política monetária
- * também fica aqui: recompensa, halving e dificuldade. Reinicie o nó depois
- * de alterar um destes valores.
+ * TalonBit (TLBT) é a identidade oficial desta rede Layer-1 Proof-of-Work.
+ * A política monetária também fica aqui: recompensa, halving e dificuldade.
+ * Reinicie o nó depois de alterar um destes valores.
  *
- * A política segue o Bitcoin: 21.000.000 de moedas, 8 casas decimais,
- * recompensa inicial de 50 e halving a cada 210.000 blocos. A dificuldade
- * inicial é de testnet (bloco em cerca de 1–3 segundos num núcleo de CPU).
+ * Política monetária: 21.000.000 de moedas, 8 casas decimais,
+ * recompensa inicial de 50 TLBT e halving a cada 210.000 blocos.
  *
- * Tudo que mexe em saldo usa inteiros em satoshis (1 moeda = 100.000.000).
+ * Tudo que mexe em saldo usa inteiros na menor unidade (1 TLBT = 100.000.000).
  * Não use ponto flutuante para valores.
  */
 
@@ -20,41 +19,41 @@ export const CHAIN_PARAMS = {
   name: "TalonBit",
   /** Ticker oficial. */
   ticker: "TLBT",
-  /** Unidade mínima. 8 casas, como o satoshi. */
+  /** Unidade mínima: 8 casas decimais. */
   decimals: 8,
   coin: COIN,
-  /** Teto de emissão: 21 milhões de moedas, em satoshis. */
+  /** Teto de emissão: 21 milhões de moedas, na menor unidade. */
   maxSupplySats: 21_000_000n * COIN,
-  /** Recompensa inicial do bloco, em satoshis (50 moedas). */
+  /** Recompensa inicial do bloco, na menor unidade (50 TLBT). */
   initialRewardSats: 50n * COIN,
   /**
-   * Blocos entre halvings. 210.000 reproduz o Bitcoin e, com 50 moedas
-   * de recompensa, a soma da série cabe em 21 milhões. Se reduzir este
-   * número, a emissão total cai; o teto continua sendo exigido na validação.
+   * Blocos entre halvings. Com 210.000 blocos e 50 TLBT iniciais,
+   * a soma da série cabe exatamente em 21 milhões de TLBT.
    */
   halvingInterval: 210_000,
-  /** Tempo alvo entre blocos, em segundos (testnet interativa). */
+  /** Tempo alvo entre blocos, em segundos. */
   targetBlockTimeSec: 2,
-  /** A cada quantos blocos a dificuldade é recalculada. Bitcoin: 2016. */
+  /** A cada quantos blocos a dificuldade é recalculada. */
   difficultyAdjustmentInterval: 20,
   /**
-   * Dificuldade inicial (~800 mil hashes, cerca de 1–2 s em JS).
-   * Formato compacto do Bitcoin (nBits).
+   * Dificuldade inicial (~800 mil hashes) em formato compacto (nBits).
    */
   initialBits: 0x1e14f8b5,
   /** Alvo mais fácil permitido (não fica trivial demais). */
   powLimitBits: 0x1e53e2d6,
-  /** Alvo mais difícil permitido nesta testnet, para a demo não travar. */
+  /** Alvo mais difícil permitido neste perfil de rede. */
   powFloorBits: 0x1e0431bd,
-  /** Byte de versão Base58Check. Endereços P2PKH começam com N. */
+  /** Byte de versão Base58Check para P2PKH. Endereços começam com N. */
   pubKeyHashVersion: 0x35,
+  /** Byte de versão Base58Check para P2SH (scripts / timelock / atomic swaps). Endereços começam com S. */
+  scriptHashVersion: 0x3f,
   /** Byte de versão WIF. Chaves exportadas começam com T. */
   wifVersion: 0xb3,
-  /** Confirmações para gastar a coinbase. Bitcoin: 100. Testnet: 1. */
+  /** Confirmações para gastar a coinbase. */
   coinbaseMaturity: 1,
   /** Poeira: troco abaixo disso vira taxa. */
   dustSats: 546n,
-  /** Taxa mínima de relay. Zero deixa a testnet livre para experiências. */
+  /** Taxa mínima de relay. */
   minRelayFeeSats: 0n,
   maxMempoolTxs: 300,
   maxBlockTxs: 100,

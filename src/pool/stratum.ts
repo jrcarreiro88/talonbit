@@ -30,6 +30,7 @@ export class StratumServer {
   constructor(
     private coordinator: Coordinator,
     private maxConnections = 1000,
+    private onBlock?: (blockHash: string) => void | Promise<void>,
   ) {}
 
   listen(host: string, port: number): Promise<number> {
@@ -186,7 +187,10 @@ export class StratumServer {
         return;
       }
       this.send(session.socket, { id: msg.id ?? null, result: true, error: null });
-      if (result.blockHash) this.broadcastJob();
+      if (result.blockHash) {
+        this.broadcastJob();
+        void Promise.resolve(this.onBlock?.(result.blockHash)).catch(() => {});
+      }
       return;
     }
     this.send(session.socket, { id: msg.id ?? null, result: null, error: [20, "método desconhecido", null] });

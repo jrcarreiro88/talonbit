@@ -9,7 +9,7 @@ if (!secp.hashes.sha256) {
   secp.hashes.hmacSha256 = (key, message) => hmac(sha256, key, message);
 }
 
-export { secp };
+export { secp, sha256, ripemd160 };
 
 const HEX = "0123456789abcdef";
 
@@ -322,7 +322,7 @@ export function targetToHexBE(target: bigint): string {
   return target.toString(16).padStart(64, "0");
 }
 
-/** Alvo do Bitcoin para difficulty 1 (nBits 0x1d00ffff). */
+/** Alvo padrão para difficulty 1 (nBits 0x1d00ffff). */
 export const BITCOIN_DIFF1 = bitsToTarget(0x1d00ffff);
 
 export function difficultyFromTarget(target: bigint, base = BITCOIN_DIFF1): number {
