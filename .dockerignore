@@ -1,0 +1,8 @@
+node_modules
+.next
+.pglite
+data
+data-cli
+.git
+*.log
+coverage

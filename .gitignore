@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.pglite/
+.env
+.env.*
+*.log
+backup-*
+data/
+data-cli/
+dist/
+coverage/
+tsconfig.tsbuildinfo
+.DS_Store
+*.tmp

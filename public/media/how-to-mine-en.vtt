@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.853
+Welcome to TalonBit, ticker T L B T. In this step-by-step visual guide,
+
+00:00:03.853 --> 00:00:07.705
+you will learn exactly where to click to create your wallet and start
+
+00:00:07.705 --> 00:00:11.558
+mining using your CPU, one or ten GPUs at once, or both together
+
+00:00:11.558 --> 00:00:15.410
+on Windows.
+
+00:00:17.210 --> 00:00:21.663
+Step one: click Wallet in the left menu, then click Create New Wallet.
+
+00:00:21.663 --> 00:00:26.115
+A backup window opens. First click Download Backup to save talonbit-wallet.json safely on
+
+00:00:26.115 --> 00:00:30.567
+your computer, then click Copy Address, check the confirmation box, and click Keep
+
+00:00:30.567 --> 00:00:35.020
+in this browser.
+
+00:00:35.860 --> 00:00:39.854
+Step two: click How to mine in the left menu and choose your
+
+00:00:39.854 --> 00:00:43.848
+hardware mode. Select CPU plus Multi-GPU Together to mine with your processor and
+
+00:00:43.848 --> 00:00:47.842
+all your NVIDIA or AMD graphics cards at the same time. Notice your
+
+00:00:47.842 --> 00:00:51.836
+wallet address is already highlighted in gold inside the command. Click Copy PowerShell
+
+00:00:51.836 --> 00:00:55.830
+Command.
+
+00:00:59.040 --> 00:01:03.540
+Step three: open Windows PowerShell. Click the Windows Start button at the bottom
+
+00:01:03.540 --> 00:01:08.040
+of your screen, or press the Windows key on your keyboard. Type PowerShell
+
+00:01:08.040 --> 00:01:12.540
+in the search box, and click Windows PowerShell. Using PowerShell avoids Windows Defender
+
+00:01:12.540 --> 00:01:17.040
+deleting downloaded batch files.
+
+00:01:19.270 --> 00:01:25.047
+Step four: paste your command and start mining. Click inside the PowerShell window,
+
+00:01:25.047 --> 00:01:30.825
+press Control V or right-click to paste the command with your gold-highlighted wallet
+
+00:01:30.825 --> 00:01:36.602
+address, and press Enter. The miner automatically detects your CPU cores and every
+
+00:01:36.602 --> 00:01:42.380
+OpenCL GPU on your system, then connects straight to pool.talonbit.com port 3333.
+
+00:01:44.320 --> 00:01:49.857
+Step five: how do you know for sure you are mining? Look for
+
+00:01:49.857 --> 00:01:55.395
+three clear signs right inside PowerShell: Connected to pool.talonbit.com, your live CPU and
+
+00:01:55.395 --> 00:02:00.932
+GPU hashrate updating every five seconds, and green Share accepted lines. Every accepted
+
+00:02:00.932 --> 00:02:06.470
+share earns your portion of each fifty T L B T block.
+
+00:02:07.020 --> 00:02:10.945
+Finally, switch back to talonbit.com and click the Pool tab to see your
+
+00:02:10.945 --> 00:02:14.870
+worker online in real time, and visit Buy and Sell anytime to track
+
+00:02:14.870 --> 00:02:18.795
+live Mainnet growth and manage your T L B T rewards. Happy mining
+
+00:02:18.795 --> 00:02:22.720
+on TalonBit!

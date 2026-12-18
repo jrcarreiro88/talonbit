@@ -1,0 +1,19 @@
+services:
+  talonbit:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3456:3456"
+      - "18444:3456"
+      # Stratum stays on this machine. For a public VPS pool, publish "0.0.0.0:3333:3333".
+      - "127.0.0.1:3333:3333"
+    environment:
+      NODE_ENV: production
+      # 0.0.0.0 is inside the container so Docker can reach the process. The host port above stays on 127.0.0.1.
+      TLBT_STRATUM_HOST: 0.0.0.0
+      TLBT_STRATUM_PORT: "3333"
+    volumes:
+      - talonbit-data:/app/.pglite
+
+volumes:
+  talonbit-data:
