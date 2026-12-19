@@ -1,4 +1,5 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "../lib/db";
 
@@ -39,16 +40,26 @@ export class JsonStore implements SnapshotStore {
 export class PgStore implements SnapshotStore {
   constructor(private id: number) {}
 
+  // Snapshots are kept in a JSON file: rewriting the whole chain into PGlite on every
+  // block made .pglite grow without bound (WAL never recycled) until the disk filled up.
+  private file(): string {
+    return "/opt/talonbit/data/chain-snapshot-" + this.id + ".json";
+  }
+
   async load(): Promise<string | null> {
+    try {
+      return readFileSync(this.file(), "utf8");
+    } catch {
+      // First start after migration: fall back to the snapshot stored in PGlite.
+    }
     const rows = await sql<{ body: string }>("select body from chain_snapshot where id = $1", [this.id]);
     return rows[0]?.body ?? null;
   }
 
   async save(body: string): Promise<void> {
-    await sql(
-      `insert into chain_snapshot (id, body, updated_at) values ($1, $2, $3)
-       on conflict (id) do update set body = excluded.body, updated_at = excluded.updated_at`,
-      [this.id, body, Date.now()],
-    );
+    mkdirSync("/opt/talonbit/data", { recursive: true });
+    const tmp = this.file() + "." + process.pid + ".tmp";
+    writeFileSync(tmp, body, { mode: 0o600 });
+    renameSync(tmp, this.file());
   }
 }
